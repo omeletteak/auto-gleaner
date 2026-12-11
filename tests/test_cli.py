@@ -16,3 +16,8 @@ def test_run_args_parse() -> None:
     assert args.command == "run"
     assert args.dry_run is True
     assert args.verbose is True
+
+
+def test_pull_requires_dry_run(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    assert main(["pull", str(tmp_path), "--cookies", str(tmp_path / "c.txt")]) == 2
+    assert "--dry-run" in capsys.readouterr().out
