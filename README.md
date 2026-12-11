@@ -3,6 +3,8 @@
 [PixivFanboxDownloader](https://github.com/xuejianxianzun/PixivFanboxDownloader) で保存した Fanbox 投稿フォルダを後処理するローカル CLI です。
 投稿本文の `.txt` に書かれた Privatter+（`https://privatter.me/page/...`）の URL とパスワードを読み取り、ページの原寸画像を `.txt` と同じフォルダに保存します。
 
+また `pull` で、支援中クリエイターの新着のうち手元にまだない投稿だけを探します（git の fetch のような差分取得。設計は [docs/fanbox-pull.md](docs/fanbox-pull.md)）。
+
 PixivFanboxDownloader 本体には手を入れない、独立したツールです。
 
 > 開発中です。現在は M0（雛形）の段階で、`run` はまだ動きません。
@@ -30,6 +32,20 @@ uv run auto-gleaner run "C:\path\to\fanbox" --verbose   # 詳細ログ
 ```
 
 設定は `config.example.toml` を `config.toml` にコピーして編集します。
+
+### 新着の差分確認（`pull`）
+
+拡張の命名ルールが `{user}-PixivFanbox/{user}-{date}-{title}-{postid}-{index}` であることが前提です（ファイル名の末尾から投稿 ID を読み取って所持済みを判定します）。
+
+```powershell
+uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt" --dry-run
+```
+
+- `cookies.txt` は fanbox.cc にログインしたブラウザから Netscape 形式で書き出したもの。リポジトリの中には置かないでください
+- アカウント保護のため、リクエストは直列で 3 秒おき（`--interval`、2 秒未満にはできません）、一覧は 3 ページまで（`--max-pages`）です
+- 401 / 403 / 429 や Cloudflare の確認ページが返ったら、リトライせずに止まります
+- 手元で一番新しい投稿の日付より前には遡りません。`--since YYYY-MM-DD` で変えられます
+- 現在（F1）は一覧表示のみで、ダウンロードはしません
 
 ## 開発
 
@@ -62,6 +78,14 @@ uv run pytest
 | M4 | パスワード自動解除（`docs/privatter-notes.md` の調査後） | 未着手 |
 | M5 | ブラウザ Cookie 直接読み込み、Linux 確認、自動実行 | 任意 |
 
+Fanbox 差分取得（`pull`）:
+
+| | 内容 | 状態 |
+|---|---|---|
+| F1 | ローカル走査、新着一覧の取得、`pull --dry-run` | 実装済み・実環境での確認待ち |
+| F2 | 新着投稿の画像・添付・本文 txt を拡張と同じ名前で保存 | 未着手 |
+| F3 | 定期実行と、保存後の Privatter 後処理への連携 | 未着手 |
+
 ## 動作確認の手順
 
 ### M0
@@ -73,6 +97,20 @@ uv run auto-gleaner run . --dry-run    # => 「まだ実装されていません
 uv run ruff check .
 uv run pytest                 # => すべて passed
 ```
+
+### F1（`pull --dry-run`）
+
+```powershell
+uv run pytest                 # => すべて passed
+# 1. 拡張で何件か保存済みのフォルダを指定して実行
+uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt" --dry-run
+```
+
+1. 1 行目の「手元の投稿: N 件 / 基準日: YYYY-MM-DD」が手元の状況と合っている
+2. 最後の行の「リクエスト N 回」が 1〜3 回程度に収まっている
+3. `[新着]` に出た投稿が、実際に手元にない投稿だけになっている
+4. 保存済みの投稿を 1 つ別の場所へ移してから `--since` にその日付を指定して実行すると、その投稿が `[新着]` に出る
+5. 中断した場合は、表示された理由（HTTP 403 / Cloudflare など）を教えてください。Cookie の値は表示されません
 
 ## ライセンス
 
