@@ -21,6 +21,7 @@ samples/
 real-data/
 *.html
 !tests/fixtures/**/*.html
+!tools/fanbox-cookie-exporter/*.html
 *.txt
 !tests/fixtures/**/*.txt
 

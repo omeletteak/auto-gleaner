@@ -41,7 +41,7 @@ uv run auto-gleaner run "C:\path\to\fanbox" --verbose   # 詳細ログ
 uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt" --dry-run
 ```
 
-- `cookies.txt` は fanbox.cc にログインしたブラウザから Netscape 形式で書き出したもの。リポジトリの中には置かないでください
+- `cookies.txt` は fanbox.cc にログインしたブラウザから Netscape 形式で書き出したもの。同梱の自作拡張 [tools/fanbox-cookie-exporter](tools/fanbox-cookie-exporter/README.md) で `ダウンロード\fanbox-cookies.txt` に書き出せます。リポジトリの中には置かないでください
 - アカウント保護のため、リクエストは直列で 3 秒おき（`--interval`、2 秒未満にはできません）、一覧は 3 ページまで（`--max-pages`）です
 - 401 / 403 / 429 や Cloudflare の確認ページが返ったら、リトライせずに止まります
 - 手元で一番新しい投稿の日付より前には遡りません。`--since YYYY-MM-DD` で変えられます
@@ -111,6 +111,13 @@ uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt" 
 3. `[新着]` に出た投稿が、実際に手元にない投稿だけになっている
 4. 保存済みの投稿を 1 つ別の場所へ移してから `--since` にその日付を指定して実行すると、その投稿が `[新着]` に出る
 5. 中断した場合は、表示された理由（HTTP 403 / Cloudflare など）を教えてください。Cookie の値は表示されません
+
+### Cookie 書き出し拡張（tools/fanbox-cookie-exporter）
+
+1. `tools/fanbox-cookie-exporter/README.md` の手順で拡張を読み込み、ボタンを押す
+2. 「書き出しました（N 件: …FANBOXSESSID…）」と出て、ダウンロードフォルダに `fanbox-cookies.txt` ができる。値は表示されない
+3. ログアウトした状態で押すと「FANBOXSESSID がありません」と出て、ファイルは作られない
+4. そのファイルを `--cookies` に渡して F1 の手順が動く
 
 ## ライセンス
 

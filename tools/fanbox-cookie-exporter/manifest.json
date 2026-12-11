@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "auto-gleaner fanbox cookie exporter",
+  "version": "0.1.0",
+  "description": "fanbox.cc の Cookie だけを Netscape 形式の cookies.txt としてダウンロードフォルダに書き出す（auto-gleaner pull 用）。",
+  "permissions": ["cookies", "downloads"],
+  "host_permissions": ["https://*.fanbox.cc/*"],
+  "action": {
+    "default_title": "fanbox の cookies.txt を書き出す",
+    "default_popup": "popup.html"
+  }
+}
