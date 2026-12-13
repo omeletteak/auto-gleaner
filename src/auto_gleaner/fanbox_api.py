@@ -20,7 +20,10 @@ from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 API_BASE = "https://api.fanbox.cc"
-ALLOWED_HOSTS = {"api.fanbox.cc"}
+API_HOSTS = {"api.fanbox.cc"}
+# 投稿の画像・添付（downloads.fanbox.cc）と表紙画像（pixiv.pximg.net）
+FILE_HOSTS = {"downloads.fanbox.cc", "pixiv.pximg.net"}
+CHUNK = 1 << 16
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -108,15 +111,15 @@ class FanboxClient:
                 self._sleep(remain)
         self._last = self._clock()
 
-    def get_json(self, url: str) -> dict[str, Any]:
+    def _send(self, url: str, allowed: set[str], accept: str) -> Any:
         host = urlsplit(url).hostname
-        if host not in ALLOWED_HOSTS:
+        if host not in allowed:
             raise FanboxStop(f"想定外のホストへのアクセスを止めました: {host}")
         self._wait()
         req = urllib.request.Request(
             url,
             headers={
-                "Accept": "application/json, text/plain, */*",
+                "Accept": accept,
                 "Origin": "https://www.fanbox.cc",
                 "Referer": "https://www.fanbox.cc/",
                 "User-Agent": self._user_agent,
@@ -124,19 +127,19 @@ class FanboxClient:
         )
         self.request_count += 1
         try:
-            with self._open(req, self._timeout) as resp:
-                ctype = resp.headers.get("Content-Type", "")
-                raw = resp.read()
+            return self._open(req, self._timeout)
         except urllib.error.HTTPError as e:
             raise FanboxStop(_explain_status(e.code)) from None
-        except urllib.error.URLError as e:
-            raise FanboxStop(f"Fanbox に接続できませんでした（{e.reason}）") from None
+        except (urllib.error.URLError, OSError) as e:
+            reason = getattr(e, "reason", None) or type(e).__name__
+            raise FanboxStop(f"Fanbox に接続できませんでした（{reason}）") from None
+
+    def get_json(self, url: str) -> dict[str, Any]:
+        with self._send(url, API_HOSTS, "application/json, text/plain, */*") as resp:
+            ctype = resp.headers.get("Content-Type", "")
+            raw = resp.read()
         if "json" not in ctype:
-            raise FanboxStop(
-                "JSON 以外の応答が返りました。Cloudflare の確認ページの可能性があります。"
-                "ブラウザで fanbox.cc を開き直し、cookies.txt を書き出し直してから、"
-                "--user-agent にそのブラウザの User-Agent を指定してください。"
-            )
+            raise FanboxStop(_NOT_JSON)
         try:
             data = json.loads(raw)
         except ValueError:
@@ -144,6 +147,28 @@ class FanboxClient:
         if not isinstance(data, dict) or "body" not in data:
             raise FanboxStop("応答の形式が想定と違います（body がありません）。")
         return data
+
+    def download(self, url: str, dest: Path) -> int:
+        """url を dest に保存し、バイト数を返す。HTML が返ったら止める。"""
+        try:
+            with self._send(url, FILE_HOSTS, "*/*") as resp:
+                ctype = resp.headers.get("Content-Type", "")
+                if ctype.startswith("text/html"):
+                    raise FanboxStop(_NOT_JSON)
+                size = 0
+                with dest.open("wb") as f:
+                    while chunk := resp.read(CHUNK):
+                        f.write(chunk)
+                        size += len(chunk)
+        except (TimeoutError, ConnectionError) as e:
+            raise FanboxStop(f"ダウンロードが途中で切れました（{type(e).__name__}）") from None
+        return size
+
+    def get_post(self, post_id: str) -> dict[str, Any]:
+        body = self.get_json(f"{API_BASE}/post.info?{urlencode({'postId': post_id})}")["body"]
+        if not isinstance(body, dict):
+            raise FanboxStop("投稿データの形式が想定と違います。")
+        return body
 
     def iter_supporting(self, *, limit: int = 50, max_pages: int = 3) -> Iterator[PostSummary]:
         """支援中クリエイターの投稿を新しい順に返す。max_pages ページで打ち切る。"""
@@ -158,9 +183,18 @@ class FanboxClient:
             url = body.get("nextUrl")
 
 
+_NOT_JSON = (
+    "想定外の応答（HTML など）が返りました。Cloudflare の確認ページの可能性があります。"
+    "ブラウザで fanbox.cc を開き直し、cookies.txt を書き出し直してから、"
+    "--user-agent にそのブラウザの User-Agent を指定してください。"
+)
+
+
 def _explain_status(code: int) -> str:
     if code == 401:
         return "HTTP 401: ログインが切れています。cookies.txt を書き出し直してください。"
+    if code == 404:
+        return "HTTP 404: 投稿またはファイルが見つかりません（削除された可能性があります）。"
     if code == 403:
         return (
             "HTTP 403: アクセスを拒否されました。Cookie の期限切れか、Cloudflare に"

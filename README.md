@@ -38,14 +38,18 @@ uv run auto-gleaner run "C:\path\to\fanbox" --verbose   # 詳細ログ
 拡張の命名ルールが `{user}-PixivFanbox/{user}-{date}-{title}-{postid}-{index}` であることが前提です（ファイル名の末尾から投稿 ID を読み取って所持済みを判定します）。
 
 ```powershell
-uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt" --dry-run
+uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt" --dry-run  # 一覧だけ
+uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt"            # 保存する
 ```
 
 - `cookies.txt` は fanbox.cc にログインしたブラウザから Netscape 形式で書き出したもの。同梱の自作拡張 [tools/fanbox-cookie-exporter](tools/fanbox-cookie-exporter/README.md) で `ダウンロード\fanbox-cookies.txt` に書き出せます。リポジトリの中には置かないでください
 - アカウント保護のため、リクエストは直列で 3 秒おき（`--interval`、2 秒未満にはできません）、一覧は 3 ページまで（`--max-pages`）です
 - 401 / 403 / 429 や Cloudflare の確認ページが返ったら、リトライせずに止まります
 - 手元で一番新しい投稿の日付より前には遡りません。`--since YYYY-MM-DD` で変えられます
-- 現在（F1）は一覧表示のみで、ダウンロードはしません
+- 保存は古い順に、1 回 20 投稿まで（`--max-posts`）。ファイル名は拡張と同じ規則（`--name-rule`、`--zero-pad`）
+- 表紙画像を index 0 として保存します（`--no-cover` で無効）。本文 txt は、拡張の既定と同じくリンクがある投稿だけリンクを書き出します（`--save-text` で本文も）
+- 1 投稿のファイルはすべて `.part` で受け取ってから最後に名前を変えるので、途中で止まっても中途半端な投稿が「所持済み」扱いになりません
+- 支援プラン外で本文が見られない投稿は保存しません
 
 ## 開発
 
@@ -82,8 +86,8 @@ Fanbox 差分取得（`pull`）:
 
 | | 内容 | 状態 |
 |---|---|---|
-| F1 | ローカル走査、新着一覧の取得、`pull --dry-run` | 実装済み・実環境での確認待ち |
-| F2 | 新着投稿の画像・添付・本文 txt を拡張と同じ名前で保存 | 未着手 |
+| F1 | ローカル走査、新着一覧の取得、`pull --dry-run` | 完了（実機確認済み） |
+| F2 | 新着投稿の画像・添付・本文 txt を拡張と同じ名前で保存 | 実装済み・実機確認待ち |
 | F3 | 定期実行と、保存後の Privatter 後処理への連携 | 未着手 |
 
 ## 動作確認の手順
@@ -111,6 +115,21 @@ uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt" 
 3. `[新着]` に出た投稿が、実際に手元にない投稿だけになっている
 4. 保存済みの投稿を 1 つ別の場所へ移してから `--since` にその日付を指定して実行すると、その投稿が `[新着]` に出る
 5. 中断した場合は、表示された理由（HTTP 403 / Cloudflare など）を教えてください。Cookie の値は表示されません
+
+### F2（`pull` で保存）
+
+```powershell
+uv run pytest                 # => すべて passed
+uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt" --dry-run
+uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt"
+uv run auto-gleaner pull "C:\path\to\fanbox" --cookies "C:\path\to\cookies.txt" --dry-run
+```
+
+1. 1 回目の dry-run で出た `[新着]` の件数だけ `[保存]` 行が出る
+2. 保存されたファイル名が、拡張で保存したものと同じ形（`{user}-PixivFanbox/{user}-{date}-{title}-{postid}-{index}.{ext}`）になっている。表紙は index 0
+3. `.part` で終わるファイルが残っていない
+4. 2 回目の dry-run で「未所持 0 件」になる
+5. 画像が開ける
 
 ### Cookie 書き出し拡張（tools/fanbox-cookie-exporter）
 

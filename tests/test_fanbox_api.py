@@ -141,3 +141,33 @@ def test_refuses_other_hosts() -> None:
 def test_post_summary_url() -> None:
     p = PostSummary.from_item(item("42", "2026-12-01T00:00:00+09:00"))
     assert p.url == "https://www.fanbox.cc/@alice/posts/42"
+
+
+class FakeStream(FakeResp):
+    def __init__(self, body: bytes, ctype: str = "image/png") -> None:
+        super().__init__(body, ctype)
+        self._buf = io.BytesIO(body)
+
+    def read(self, n: int = -1) -> bytes:  # type: ignore[override]
+        return self._buf.read(n)
+
+
+def test_download_writes_file(tmp_path: Path) -> None:
+    c, _ = make_client([FakeStream(b"PNGDATA" * 100)])
+    dest = tmp_path / "a.png"
+    assert c.download("https://downloads.fanbox.cc/images/post/1/a.png", dest) == 700
+    assert dest.read_bytes() == b"PNGDATA" * 100
+
+
+def test_download_refuses_api_and_other_hosts(tmp_path: Path) -> None:
+    c, urls = make_client([])
+    for url in ["https://api.fanbox.cc/x", "https://evil.example.com/a.png"]:
+        with pytest.raises(FanboxStop):
+            c.download(url, tmp_path / "a.png")
+    assert urls == []
+
+
+def test_download_html_stops(tmp_path: Path) -> None:
+    c, _ = make_client([FakeStream(b"<html>", "text/html; charset=utf-8")])
+    with pytest.raises(FanboxStop, match="Cloudflare"):
+        c.download("https://downloads.fanbox.cc/a.png", tmp_path / "a.png")

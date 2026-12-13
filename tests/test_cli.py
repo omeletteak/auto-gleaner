@@ -18,6 +18,7 @@ def test_run_args_parse() -> None:
     assert args.verbose is True
 
 
-def test_pull_requires_dry_run(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
-    assert main(["pull", str(tmp_path), "--cookies", str(tmp_path / "c.txt")]) == 2
-    assert "--dry-run" in capsys.readouterr().out
+def test_pull_missing_root(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    missing = tmp_path / "nope"
+    assert main(["pull", str(missing), "--cookies", str(tmp_path / "c.txt")]) == 1
+    assert "見つかりません" in capsys.readouterr().out

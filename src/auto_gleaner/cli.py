@@ -10,7 +10,8 @@ from pathlib import Path
 from . import __version__
 from .fanbox_api import DEFAULT_USER_AGENT, FanboxClient, FanboxStop, load_cookies
 from .local_index import scan
-from .pull import plan
+from .post_files import DEFAULT_NAME_RULE, SaveOptions
+from .pull import plan, save_post
 
 MIN_INTERVAL = 2.0
 
@@ -29,11 +30,22 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--verbose", "-v", action="store_true", help="詳細ログを表示する")
     run.add_argument("--config", type=Path, help="config.toml のパス")
 
-    pull = sub.add_parser("pull", help="支援中クリエイターの新着のうち、手元にない投稿を探す")
+    pull = sub.add_parser("pull", help="支援中クリエイターの新着のうち、手元にない投稿を保存する")
     pull.add_argument("root", type=Path, help="PixivFanboxDownloader の保存先フォルダ")
     pull.add_argument("--cookies", type=Path, required=True, help="Netscape 形式の cookies.txt")
+    pull.add_argument("--dry-run", action="store_true", help="新着の一覧を表示するだけで保存しない")
     pull.add_argument(
-        "--dry-run", action="store_true", help="新着の一覧を表示するだけ（F1 では必須）"
+        "--max-posts", type=int, default=20, help="1 回に保存する投稿数の上限（既定 20、古い順）"
+    )
+    pull.add_argument(
+        "--name-rule",
+        default=DEFAULT_NAME_RULE,
+        help=f"拡張と同じ命名ルール（既定 {DEFAULT_NAME_RULE}）。拡張子は自動で付く",
+    )
+    pull.add_argument("--zero-pad", type=int, default=0, help="{index} のゼロ埋め桁数（既定 0）")
+    pull.add_argument("--no-cover", action="store_true", help="表紙画像（index 0）を保存しない")
+    pull.add_argument(
+        "--save-text", action="store_true", help="本文も txt に保存する（既定はリンクだけ）"
     )
     pull.add_argument(
         "--since",
@@ -53,9 +65,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def cmd_pull(args: argparse.Namespace) -> int:
-    if not args.dry_run:
-        print("ダウンロードはまだ実装されていません（F2 で実装予定）。--dry-run を付けてください。")
-        return 2
     if not args.root.is_dir():
         print(f"フォルダが見つかりません: {args.root}")
         return 1
@@ -96,6 +105,39 @@ def cmd_pull(args: argparse.Namespace) -> int:
             "注意: 基準日まで届かずに打ち切りました。"
             "--max-pages を増やすと、さらに古い投稿も見ます。"
         )
+    if args.dry_run or not result.new:
+        return 0
+
+    opts = SaveOptions(
+        name_rule=args.name_rule,
+        zero_pad=max(args.zero_pad, 0),
+        save_cover=not args.no_cover,
+        save_text=args.save_text,
+    )
+    # 古い順に保存する。途中で止まっても、次回の基準日より新しい未保存分が残らないように
+    targets = sorted(result.new, key=lambda p: p.published)[: max(args.max_posts, 1)]
+    rest = len(result.new) - len(targets)
+    total_files = total_bytes = 0
+    for i, post in enumerate(targets, 1):
+        try:
+            saved = save_post(client, args.root, post.id, opts)
+        except FanboxStop as e:
+            print(f"中断しました（{post.id} の保存中）: {e}")
+            print(f"保存済み {i - 1} 件。途中の投稿のファイルは残していません。")
+            return 1
+        except OSError as e:
+            print(f"中断しました（{post.id} の書き込み中）: {type(e).__name__}: {e.strerror}")
+            return 1
+        total_files += saved.files
+        total_bytes += saved.bytes
+        note = f"、既存 {saved.skipped}" if saved.skipped else ""
+        print(f"[保存] {i}/{len(targets)} 「{post.title}」 {saved.files} ファイル{note}")
+    print(
+        f"保存 {len(targets)} 件、{total_files} ファイル、{total_bytes / 1_000_000:.1f} MB"
+        f"（リクエスト計 {client.request_count} 回）"
+    )
+    if rest:
+        print(f"残り {rest} 件は次回に保存します（--max-posts で上限を変えられます）。")
     return 0
 
 
