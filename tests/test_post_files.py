@@ -1,16 +1,8 @@
-import time
+from datetime import UTC, timedelta, timezone
 from typing import Any
-
-import pytest
 
 from auto_gleaner.local_index import parse_file_name
 from auto_gleaner.post_files import SaveOptions, file_name, plan_files
-
-
-@pytest.fixture(autouse=True)
-def jst(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TZ", "Asia/Tokyo")
-    time.tzset()
 
 
 # 架空の投稿（実データではない）
@@ -45,8 +37,11 @@ def image_post(**kw: Any) -> dict[str, Any]:
     return post
 
 
+JST = timezone(timedelta(hours=9))
+
+
 def names(post: dict[str, Any], opts: SaveOptions | None = None) -> list[str]:
-    opts = opts or SaveOptions()
+    opts = opts or SaveOptions(tz=JST)
     return [file_name(post, f, opts) for f in plan_files(post, opts)]
 
 
@@ -76,7 +71,7 @@ def test_unsafe_chars_and_slash_in_title() -> None:
 
 
 def test_no_cover_and_zero_pad() -> None:
-    got = names(image_post(), SaveOptions(save_cover=False, zero_pad=3))
+    got = names(image_post(), SaveOptions(save_cover=False, zero_pad=3, tz=JST))
     assert [n.rsplit("-", 1)[-1] for n in got] == ["001.png", "002.png"]
 
 
@@ -136,3 +131,9 @@ def test_article_post() -> None:
 
 def test_restricted_post_has_nothing() -> None:
     assert plan_files(image_post(body=None), SaveOptions()) == []
+
+
+def test_date_uses_given_timezone() -> None:
+    post = image_post(publishedDatetime="2026-12-03T08:00:00+09:00")  # UTC では 12-02 23:00
+    assert "-2026-12-03-" in names(post)[0]
+    assert "-2026-12-02-" in names(post, SaveOptions(tz=UTC))[0]

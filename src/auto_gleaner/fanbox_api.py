@@ -111,31 +111,32 @@ class FanboxClient:
                 self._sleep(remain)
         self._last = self._clock()
 
-    def _send(self, url: str, allowed: set[str], accept: str) -> Any:
-        host = urlsplit(url).hostname
-        if host not in allowed:
-            raise FanboxStop(f"想定外のホストへのアクセスを止めました: {host}")
+    def _send(self, url: str, allowed: set[str], accept: str, *, api: bool) -> Any:
+        parts = urlsplit(url)
+        where = f"{parts.hostname}{parts.path}"  # クエリは出さない
+        if parts.hostname not in allowed:
+            raise FanboxStop(f"想定外のホストへのアクセスを止めました: {parts.hostname}")
         self._wait()
-        req = urllib.request.Request(
-            url,
-            headers={
-                "Accept": accept,
-                "Origin": "https://www.fanbox.cc",
-                "Referer": "https://www.fanbox.cc/",
-                "User-Agent": self._user_agent,
-            },
-        )
+        headers = {
+            "Accept": accept,
+            "Referer": "https://www.fanbox.cc/",
+            "User-Agent": self._user_agent,
+        }
+        if api:
+            # ブラウザが fetch で API を呼ぶときと同じ。画像の取得には Origin は付かない
+            headers["Origin"] = "https://www.fanbox.cc"
+        req = urllib.request.Request(url, headers=headers)
         self.request_count += 1
         try:
             return self._open(req, self._timeout)
         except urllib.error.HTTPError as e:
-            raise FanboxStop(_explain_status(e.code)) from None
+            raise FanboxStop(f"{_explain_status(e.code)}（{where}）") from None
         except (urllib.error.URLError, OSError) as e:
             reason = getattr(e, "reason", None) or type(e).__name__
-            raise FanboxStop(f"Fanbox に接続できませんでした（{reason}）") from None
+            raise FanboxStop(f"Fanbox に接続できませんでした（{reason}、{where}）") from None
 
     def get_json(self, url: str) -> dict[str, Any]:
-        with self._send(url, API_HOSTS, "application/json, text/plain, */*") as resp:
+        with self._send(url, API_HOSTS, "application/json, text/plain, */*", api=True) as resp:
             ctype = resp.headers.get("Content-Type", "")
             raw = resp.read()
         if "json" not in ctype:
@@ -151,7 +152,7 @@ class FanboxClient:
     def download(self, url: str, dest: Path) -> int:
         """url を dest に保存し、バイト数を返す。HTML が返ったら止める。"""
         try:
-            with self._send(url, FILE_HOSTS, "*/*") as resp:
+            with self._send(url, FILE_HOSTS, "image/*,*/*;q=0.8", api=False) as resp:
                 ctype = resp.headers.get("Content-Type", "")
                 if ctype.startswith("text/html"):
                     raise FanboxStop(_NOT_JSON)

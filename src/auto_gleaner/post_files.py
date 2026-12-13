@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import Any
 
 DEFAULT_NAME_RULE = "{user}-PixivFanbox/{user}-{date}-{title}-{postid}-{index}"
@@ -62,6 +62,7 @@ class SaveOptions:
     save_cover: bool = True
     save_link: bool = True
     save_text: bool = False
+    tz: tzinfo | None = None  # 日付に使うタイムゾーン。None は PC のローカル時刻（拡張と同じ）
 
 
 def _url_name_ext(url: str) -> tuple[str, str]:
@@ -194,7 +195,7 @@ def plan_files(post: dict[str, Any], opts: SaveOptions) -> list[PlannedFile]:
 
 def file_name(post: dict[str, Any], f: PlannedFile, opts: SaveOptions) -> str:
     """拡張の FileName.getFileName と同じ規則で相対パス（/ 区切り）を作る。"""
-    published = datetime.fromisoformat(post["publishedDatetime"]).astimezone()
+    published = datetime.fromisoformat(post["publishedDatetime"]).astimezone(opts.tz)
     user = post.get("user") or {}
     idx = str(f.index).rjust(opts.zero_pad, "0") if opts.zero_pad else str(f.index)
     tags: list[tuple[str, str, bool]] = [

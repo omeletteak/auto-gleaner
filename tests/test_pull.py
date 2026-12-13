@@ -47,7 +47,6 @@ def test_plan_without_since_reads_all() -> None:
 
 
 # --- save_post ---
-import time  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Any  # noqa: E402
 
@@ -93,12 +92,6 @@ def _post() -> dict[str, Any]:
             ],
         },
     }
-
-
-@pytest.fixture(autouse=True)
-def jst(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TZ", "Asia/Tokyo")
-    time.tzset()
 
 
 def test_save_post_writes_files_and_is_owned_after(tmp_path: Path) -> None:
