@@ -44,10 +44,23 @@ ken さんの拡張の命名ルール（画像・画像以外とも）:
 2. `--max-pages`（既定 3）ページ読んだら止める
 3. `nextUrl` が無くなったら止める
 
-## 未確認（ken さんの環境での疎通確認が必要）
+## 保存（F2）
 
-- [ ] ブラウザ外（Python の urllib）から `cookies.txt` だけで API が通るか
-- [ ] Cloudflare のチャレンジが出るか。出る場合 `cf_clearance` Cookie とブラウザと同じ User-Agent が必要か
+- 投稿ごとに `post.info?postId=` を 1 回、ファイルごとに 1 回ダウンロード。すべて同じ間隔制御を通る
+- 接続先は api.fanbox.cc（API）、downloads.fanbox.cc（画像・添付）、pixiv.pximg.net（表紙）だけに限定
+- ファイルとその順番は拡張の `SaveData.parsePost` に合わせる: 表紙が index 0、本文中の画像・添付が 1 から。
+  txt は index 0 で、リンク（と `--save-text` 時は本文）がある投稿だけ。コメントは保存しない
+- 名前は `FileName.getFileName` に合わせる: 禁止文字は全角に、各階層の先頭・末尾の `.` は `．` に。日付は PC のローカル時刻
+- 古い順に保存する。新しい順だと、途中で止まった場合に次回の基準日がずれて古い未保存分を取りこぼすため
+
+ken さんの環境で確認したこと（2026-12-13）:
+
+- 拡張の出力は `{index}` ゼロ埋めなし（`-0`, `-1` …）。表紙（index 0、`.jpeg`）あり。txt なし
+- ブラウザ外（urllib）から `cookies.txt` だけで `post.listSupporting` が通った（Cloudflare のチャレンジなし）
+
+## 未確認
+
+- [ ] downloads.fanbox.cc からの画像取得が `cookies.txt` だけで通るか
 - [ ] `limit` の上限値（拡張はトップページで 300 を使っている）
 - [ ] 支援プラン外の投稿が一覧でどう見えるか（`isRestricted` の扱い）
 

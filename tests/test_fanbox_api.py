@@ -141,3 +141,50 @@ def test_refuses_other_hosts() -> None:
 def test_post_summary_url() -> None:
     p = PostSummary.from_item(item("42", "2026-12-01T00:00:00+09:00"))
     assert p.url == "https://www.fanbox.cc/@alice/posts/42"
+
+
+class FakeStream(FakeResp):
+    def __init__(self, body: bytes, ctype: str = "image/png") -> None:
+        super().__init__(body, ctype)
+        self._buf = io.BytesIO(body)
+
+    def read(self, n: int = -1) -> bytes:  # type: ignore[override]
+        return self._buf.read(n)
+
+
+def test_download_writes_file(tmp_path: Path) -> None:
+    c, _ = make_client([FakeStream(b"PNGDATA" * 100)])
+    dest = tmp_path / "a.png"
+    assert c.download("https://downloads.fanbox.cc/images/post/1/a.png", dest) == 700
+    assert dest.read_bytes() == b"PNGDATA" * 100
+
+
+def test_download_refuses_api_and_other_hosts(tmp_path: Path) -> None:
+    c, urls = make_client([])
+    for url in ["https://api.fanbox.cc/x", "https://evil.example.com/a.png"]:
+        with pytest.raises(FanboxStop):
+            c.download(url, tmp_path / "a.png")
+    assert urls == []
+
+
+def test_download_html_stops(tmp_path: Path) -> None:
+    c, _ = make_client([FakeStream(b"<html>", "text/html; charset=utf-8")])
+    with pytest.raises(FanboxStop, match="Cloudflare"):
+        c.download("https://downloads.fanbox.cc/a.png", tmp_path / "a.png")
+
+
+def test_file_requests_have_no_origin_and_errors_name_the_host(tmp_path: Path) -> None:
+    seen: list[Any] = []
+    err = urllib.error.HTTPError("https://pixiv.pximg.net/x", 403, "x", {}, io.BytesIO())  # type: ignore[arg-type]
+
+    def opener(req: Any, timeout: float) -> Any:
+        seen.append(req)
+        raise err
+
+    c = FanboxClient(MozillaCookieJar(), opener=opener, sleep=lambda s: None)
+    with pytest.raises(FanboxStop) as e:
+        c.download("https://pixiv.pximg.net/fanbox/cover/a.jpeg?secret=1", tmp_path / "a")
+    assert "pixiv.pximg.net/fanbox/cover/a.jpeg" in str(e.value)
+    assert "secret" not in str(e.value)
+    assert seen[0].get_header("Origin") is None
+    assert seen[0].get_header("Referer") == "https://www.fanbox.cc/"
